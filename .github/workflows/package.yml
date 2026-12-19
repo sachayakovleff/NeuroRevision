@@ -50,14 +50,22 @@ jobs:
             arch: x86_64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+
     steps:
       - uses: actions/checkout@v4
-      - name: Install native Qt and CMake
-        run: |
-          brew install qt cmake
-          test "$(uname -m)" = "${{ matrix.arch }}"
+
+      - name: Install official Qt SDK
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: mac
+          target: desktop
+          arch: clang_64
+          cache: true
+
       - name: Build DMG
-        run: bash ./package-macos.sh --qt-root "$(brew --prefix qt)"
+        run: bash ./package-macos.sh --qt-root "$QT_ROOT_DIR"
+
       - uses: actions/upload-artifact@v4
         with:
           name: NeuroRevision-macos-${{ matrix.arch }}
