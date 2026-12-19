@@ -1,0 +1,24 @@
+NeuroRevision uses Qt 6 (Core, GUI, Widgets, SQL, SQLite driver and
+image plugins). Qt is supplied separately from the Qt Project.
+
+Qt project: https://www.qt.io/
+Qt licensing and obligations: https://www.qt.io/licensing/open-source-lgpl-obligations
+Qt source releases: https://download.qt.io/archive/qt/
+Qt source repositories: https://code.qt.io/cgit/
+Qt LGPL v3: https://www.gnu.org/licenses/lgpl-3.0.html
+Qt third-party licenses: https://doc.qt.io/qt-6/licenses-used-in-qt.html
+
+Windows builds may include MinGW-w64 and GCC runtime libraries.
+MinGW-w64: https://www.mingw-w64.org/
+GCC: https://gcc.gnu.org/
+GCC Runtime Library Exception:
+https://www.gnu.org/licenses/gcc-exception-3.1.html
+
+SQLite: https://sqlite.org/copyright.html
+
+This is a distribution notice, not a substitute for the applicable
+license texts, copyright notices and source/relinking requirements.
+The package scripts copy available license directories from the SDK.
+Before sharing a package, verify the licenses of the precise Qt kit and
+runtime that you built, and provide access to the matching source code
+and any other required notices.

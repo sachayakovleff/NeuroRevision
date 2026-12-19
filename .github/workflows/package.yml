@@ -1,0 +1,67 @@
+name: Build NeuroRevision installers
+
+# Manual only: does not publish releases or enable automatic application updates.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt 6 and matching MinGW
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: windows
+          arch: win64_mingw
+          dir: 'C:\'
+          tools: 'tools_mingw1310'
+          cache: true
+      - name: Build portable ZIP and installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed.' }
+          }
+          .\package.ps1 -QtRoot "$env:QT_ROOT_DIR" -MinGWRoot "C:\Qt\Tools\mingw1310_64" -Installer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NeuroRevision-windows-x64
+          path: |
+            dist/*.zip
+            dist/*-Setup.exe
+            dist/*.sha256
+          if-no-files-found: error
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native Qt and CMake
+        run: |
+          brew install qt cmake
+          test "$(uname -m)" = "${{ matrix.arch }}"
+      - name: Build DMG
+        run: bash ./package-macos.sh --qt-root "$(brew --prefix qt)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NeuroRevision-macos-${{ matrix.arch }}
+          path: |
+            dist/*.dmg
+            dist/*.sha256
+          if-no-files-found: error

@@ -1,0 +1,13 @@
+build/
+.cache/
+.DS_Store
+*.user
+*.db
+*.db-shm
+*.db-wal
+
+build-dist/
+dist/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
