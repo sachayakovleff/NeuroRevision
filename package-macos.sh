@@ -77,20 +77,25 @@ built_app="$build/NeuroRevision.app"
 if [[ ! -d "$built_app" ]]; then built_app="$build/Release/NeuroRevision.app"; fi
 [[ -d "$built_app" ]] || die "NeuroRevision.app not found after build."
 ditto "$built_app" "$app"
-"$deploy" "$app" -verbose=1
+# macdeployqt may emit dependency errors even when it exits successfully.
+deploy_log="$work/macdeployqt.log"
+"$deploy" "$app" -verbose=1 2>&1 | tee "$deploy_log"
+if grep -q 'ERROR:' "$deploy_log"; then
+    die "macdeployqt reported unresolved dependencies; no DMG was created."
+fi
 
 # Verify the core frameworks and required plugins were copied.
 for file in \
     Contents/MacOS/NeuroRevision \
-    Contents/Frameworks/QtCore.framework/QtCore \
-    Contents/Frameworks/QtGui.framework/QtGui \
-    Contents/Frameworks/QtWidgets.framework/QtWidgets \
-    Contents/Frameworks/QtSql.framework/QtSql \
+    Contents/Frameworks/QtCore.framework/Versions/A/QtCore \
+    Contents/Frameworks/QtGui.framework/Versions/A/QtGui \
+    Contents/Frameworks/QtWidgets.framework/Versions/A/QtWidgets \
+    Contents/Frameworks/QtSql.framework/Versions/A/QtSql \
     Contents/PlugIns/platforms/libqcocoa.dylib \
     Contents/PlugIns/sqldrivers/libqsqlite.dylib \
     Contents/PlugIns/imageformats/libqjpeg.dylib; do
     [[ -f "$app/$file" ]] || die "Missing deployed file: $file"
-    lipo -verify_arch "$arch" "$app/$file" || die "Wrong architecture: $file"
+    lipo "$app/$file" -verify_arch "$arch" || die "Wrong architecture: $file"
 done
 resources="$app/Contents/Resources"
 mkdir -p "$resources"
