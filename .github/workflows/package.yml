@@ -50,10 +50,8 @@ jobs:
             arch: x86_64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
-
     steps:
       - uses: actions/checkout@v4
-
       - name: Install official Qt SDK
         uses: jurplel/install-qt-action@v4
         with:
@@ -62,25 +60,15 @@ jobs:
           target: desktop
           arch: clang_64
           cache: true
-
-      - name: Build DMG
-        shell: bash
+          cache-key-prefix: neurorevision-macos-qt-sdk-v2
+      - name: Verify native architecture and Qt SDK
         run: |
-          SQL_DIR="$QT_ROOT_DIR/plugins/sqldrivers"
-          BACKUP="$(mktemp -d)"
-
-          test -f "$SQL_DIR/libqsqlite.dylib"
-
-          trap 'for f in "$BACKUP"/*.dylib; do [ ! -f "$f" ] || mv "$f" "$SQL_DIR/"; done; rmdir "$BACKUP"' EXIT
-
-          for plugin in "$SQL_DIR"/*.dylib; do
-            if [[ "$(basename "$plugin")" != "libqsqlite.dylib" ]]; then
-              mv "$plugin" "$BACKUP/"
-            fi
-          done
-
-          bash ./package-macos.sh --qt-root "$QT_ROOT_DIR"
-
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          test -x "$QT_ROOT_DIR/bin/macdeployqt"
+          lipo "$QT_ROOT_DIR/lib/QtCore.framework/Versions/A/QtCore" -verify_arch "${{ matrix.arch }}"
+          lipo "$QT_ROOT_DIR/plugins/platforms/libqcocoa.dylib" -verify_arch "${{ matrix.arch }}"
+      - name: Build DMG
+        run: bash ./package-macos.sh --qt-root "$QT_ROOT_DIR"
       - uses: actions/upload-artifact@v4
         with:
           name: NeuroRevision-macos-${{ matrix.arch }}

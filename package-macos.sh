@@ -79,7 +79,37 @@ if [[ ! -d "$built_app" ]]; then built_app="$build/Release/NeuroRevision.app"; f
 ditto "$built_app" "$app"
 # macdeployqt may emit dependency errors even when it exits successfully.
 deploy_log="$work/macdeployqt.log"
-"$deploy" "$app" -verbose=1 2>&1 | tee "$deploy_log"
+# CMake must see every plugin in the SDK while configuring and building.
+# Only now hide the optional SQL drivers during macdeployqt. Keep the
+# backup outside the staging directory and restore it even after failure.
+(
+    sql_dir="$qt_root/plugins/sqldrivers"
+    [[ -f "$sql_dir/libqsqlite.dylib" ]] || die "SQLite driver missing from Qt SDK."
+    backup="$(mktemp -d "${TMPDIR:-/tmp}/neurorevision-sql.XXXXXX")"
+    restore_plugins() {
+        local status=$?
+        local failed=0
+        local plugin
+        trap - EXIT
+        for plugin in "$backup"/*.dylib; do
+            [[ -e "$plugin" || -L "$plugin" ]] || continue
+            if ! mv "$plugin" "$sql_dir/"; then failed=1; fi
+        done
+        if [[ "$failed" -ne 0 ]]; then
+            echo "Could not restore some SDK plugins. Backup preserved at $backup" >&2
+            exit 1
+        fi
+        rmdir "$backup" || true
+        exit "$status"
+    }
+    trap restore_plugins EXIT
+    for plugin in "$sql_dir"/*.dylib; do
+        [[ "${plugin##*/}" == libqsqlite.dylib ]] && continue
+        echo "Excluding unused SQL plugin from deployment: ${plugin##*/}"
+        mv "$plugin" "$backup/"
+    done
+    "$deploy" "$app" -verbose=1 2>&1 | tee "$deploy_log"
+)
 if grep -q 'ERROR:' "$deploy_log"; then
     die "macdeployqt reported unresolved dependencies; no DMG was created."
 fi
