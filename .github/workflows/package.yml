@@ -64,7 +64,22 @@ jobs:
           cache: true
 
       - name: Build DMG
-        run: bash ./package-macos.sh --qt-root "$QT_ROOT_DIR"
+        shell: bash
+        run: |
+          SQL_DIR="$QT_ROOT_DIR/plugins/sqldrivers"
+          BACKUP="$(mktemp -d)"
+
+          test -f "$SQL_DIR/libqsqlite.dylib"
+
+          trap 'for f in "$BACKUP"/*.dylib; do [ ! -f "$f" ] || mv "$f" "$SQL_DIR/"; done; rmdir "$BACKUP"' EXIT
+
+          for plugin in "$SQL_DIR"/*.dylib; do
+            if [[ "$(basename "$plugin")" != "libqsqlite.dylib" ]]; then
+              mv "$plugin" "$BACKUP/"
+            fi
+          done
+
+          bash ./package-macos.sh --qt-root "$QT_ROOT_DIR"
 
       - uses: actions/upload-artifact@v4
         with:
