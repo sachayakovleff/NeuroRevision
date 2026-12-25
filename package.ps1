@@ -127,6 +127,7 @@ try {
     Invoke-Native -File $cmake -Arguments @(
         '--fresh', '-S', $root, '-B', $build, '-G', 'MinGW Makefiles',
         "-DCMAKE_PREFIX_PATH=$QtRoot", "-DCMAKE_CXX_COMPILER=$cxx",
+        "-DNEUROREVISION_UPDATE_REPOSITORY=$env:NEUROREVISION_UPDATE_REPOSITORY",
         "-DCMAKE_MAKE_PROGRAM=$make", '-DCMAKE_BUILD_TYPE=Release'
     )
     Invoke-Native -File $cmake -Arguments @('--build', $build, '--config', 'Release', '--parallel')
@@ -143,7 +144,7 @@ try {
             Copy-Item -LiteralPath $from -Destination $to -Force
         }
     }
-    foreach ($required in @('Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'Qt6Sql.dll',
+    foreach ($required in @('Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'Qt6Sql.dll', 'Qt6Network.dll', 'tls\qschannelbackend.dll',
         'platforms\qwindows.dll', 'sqldrivers\qsqlite.dll', 'imageformats\qjpeg.dll')) {
         Require-File (Join-Path $stage $required)
     }
@@ -155,6 +156,13 @@ try {
     if (Test-Path -LiteralPath $licenseDir -PathType Container) {
         Copy-Item -LiteralPath $licenseDir -Destination (Join-Path $stage 'Qt-LICENSES') -Recurse
     }
+
+    [IO.File]::WriteAllText((Join-Path $stage 'neurorevision-portable.txt'), "NeuroRevision portable v1`n", [Text.Encoding]::ASCII)
+    $managed = @(Get-ChildItem -LiteralPath $stage -Recurse -File | ForEach-Object {
+        $_.FullName.Substring($stage.Length + 1).Replace('\','/')
+    })
+    $managed += 'neurorevision-files.txt'
+    [IO.File]::WriteAllLines((Join-Path $stage 'neurorevision-files.txt'), [string[]]$managed, ([Text.UTF8Encoding]::new($false)))
 
     if (-not $SkipSmokeTest) {
         Write-Host 'Checking the deployed EXE without Qt/MinGW on PATH...'

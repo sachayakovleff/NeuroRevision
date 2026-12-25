@@ -1,5 +1,8 @@
 #include "Database.h"
 #include "MainWindow.h"
+#include "Updater.h"
+#include <QTimer>
+#include <QSslSocket>
 #include <QApplication>
 #include <QMessageBox>
 #include <QSqlDatabase>
@@ -10,7 +13,7 @@
 #include <QDebug>
 
 #ifndef NEUROREVISION_VERSION
-#define NEUROREVISION_VERSION "12.0.0"
+#define NEUROREVISION_VERSION "13.0.0"
 #endif
 
 namespace {
@@ -47,6 +50,7 @@ int checkInstallation() {
             return 24;
         }
     }
+    if (!QSslSocket::supportsSsl()) { qCritical("TLS backend unavailable"); return 25; }
     qInfo("NeuroRevision deployment check passed.");
     return 0;
 }
@@ -68,5 +72,11 @@ int main(int argc, char *argv[]) {
 
     MainWindow window(database);
     window.show();
+    if (app.arguments().contains("--update-failed"))
+        QMessageBox::warning(&window, "Mise à jour", "La mise à jour n’a pas pu être installée. Les données de révision n’ont pas été modifiées.");
+    if (!app.arguments().contains("--skip-update")) {
+        auto* updater = new Updater(&window);
+        QTimer::singleShot(0, updater, [updater] { updater->check(); });
+    }
     return app.exec();
 }

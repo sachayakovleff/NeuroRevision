@@ -2,6 +2,84 @@
 
 Application de révision de flashcards en C++20 / Qt 6, compatible Windows et macOS.
 
+## v13 — Mises à jour de production
+
+La v13 intègre le téléchargement et l'installation des versions ultérieures après confirmation. Chaque lancement normal recherche la dernière version publique sur GitHub en arrière-plan. Sans connexion ou en cas d'erreur de vérification, la version installée continue de fonctionner. Les cartes, images, dates de révision et niveaux de maîtrise restent dans la même base SQLite. Après acceptation, le paquet adapté à l'architecture est téléchargé, vérifié (HTTPS, taille, SHA-256 fournie par GitHub), puis un assistant séparé attend la fermeture de l'application, installe la version et la redémarre.
+
+**Important :** le code de la v12 ne contient pas encore ce mécanisme. Il faut donc installer manuellement une première version v13 produite par le workflow. Une compilation locale sans dépôt de publication configuré n'effectue aucune requête réseau. Les mises à jour ne demandent ni jeton ni authentification aux utilisateurs.
+
+### Configuration GitHub (une seule fois)
+
+Conserver le dépôt des sources **privé**, et créer un second dépôt **public**, nommé par exemple `NeuroRevision-Releases`, initialisé avec un README. Seuls les paquets et leurs sommes de contrôle sont publiés dans ce second dépôt ; pas les sources privées, les cartes, la base ou les documents de cours.
+
+Avec GitHub CLI, depuis le dépôt privé déjà lié à GitHub :
+
+```powershell
+$owner = gh api user --jq .login
+gh repo create "$owner/NeuroRevision-Releases" --public --add-readme
+gh variable set UPDATE_REPOSITORY --body "$owner/NeuroRevision-Releases"
+```
+
+Si le dépôt public existe déjà, ne répète pas la commande de création ; configure simplement la variable. Si les dépôts sont dans une organisation, remplacer `$owner` par son nom. Cette variable n'est pas secrète : elle sera intégrée à l'exécutable.
+
+Créer un **fine-grained personal access token** depuis https://github.com/settings/personal-access-tokens/new :
+
+- Resource owner : propriétaire du dépôt public.
+- Repository access : **Only select repositories**, sélectionner uniquement le dépôt public de publication.
+- Repository permissions : **Contents: Read and write**. Metadata: Read est normalement automatique.
+- Choisir une expiration adaptée. Le jeton devra être renouvelé à expiration.
+- Ne pas attribuer de droits au dépôt de sources privé ni communiquer le jeton à qui que ce soit.
+
+Ajouter le jeton aux secrets Actions du dépôt **privé**, depuis ce dernier dans PowerShell :
+
+```powershell
+gh secret set RELEASE_TOKEN
+```
+
+Coller le jeton lorsque GitHub CLI le demande. Il est stocké comme secret Actions, utilisé uniquement dans le job de publication ; il n'est jamais intégré à l'application, aux artefacts ou au dépôt public.
+
+Autre méthode : paramètres du dépôt privé → Secrets and variables → Actions. Ajouter la variable `UPDATE_REPOSITORY` et le secret `RELEASE_TOKEN`.
+
+### Installer la v13 et publier les versions
+
+Copier TOUS les fichiers de l'archive dans le projet existant au lieu de recréer le dépôt, y compris le dossier `.github`, `packaging` et `scripts`. Garder ton `make.ps1` local. Vérifier les fichiers avant le commit :
+
+```powershell
+git status
+git add CMakeLists.txt src packaging scripts package.ps1 package-macos.sh .github/workflows/package.yml README.md .gitignore
+git commit -m "NeuroRevision v13 - mises a jour"
+git push origin main
+```
+
+Chaque push sur `main` lance les trois compilations Windows/macOS. Le numéro de production est `13.0.<numero du workflow GitHub>`, par exemple `13.0.17`. Le workflow prépare ce numéro dans sa copie des sources, sans modifier ou pousser `main`. Les autres branches ne publient pas. Une exécution manuelle sur main reste possible :
+
+```powershell
+gh workflow run package.yml --ref main
+gh run watch
+```
+
+Le job `publish` n'est exécuté qu'après la réussite des trois paquets. Il recalcule les SHA-256 et vérifie que le ZIP Windows, le Setup Windows et les deux DMG sont tous présents. Il crée ensuite une release brouillon et y dépose ces seuls paquets avant de la rendre publique. Une version déjà publiée n'est pas écrasée ; en cas d'échec, la précédente release reste utilisable. Les builds sont sérialisés ; GitHub peut coalescer des builds en attente lorsque plusieurs pushes arrivent rapidement, afin de livrer la dernière production. Les dépôts privés consomment les quotas Actions.
+
+Première installation : télécharger le bon installateur dans **Releases** du dépôt public et installer la v13 (Windows, macOS Apple Silicon ou Intel). Pour tester ensuite la mise à jour sans modifier les fonctionnalités, après cette première installation :
+
+```powershell
+git commit --allow-empty -m "Test mise a jour v13"
+git push origin main
+```
+
+Une fois la nouvelle release publiée, fermer puis lancer l'ancienne v13. Elle doit proposer la nouvelle version. Accepter et vérifier le redémarrage, la nouvelle version affichée et la présence des cartes. Tester également refus, absence de réseau, échec de téléchargement et, si possible, chaque format natif sur un ordinateur propre.
+
+### Comportement des mises à jour
+
+- Windows installé via Setup : lance silencieusement le nouvel installateur per-user, sans redémarrage du système, puis relance NeuroRevision. Inno Setup garde son identifiant et son dossier d'installation.
+- Windows portable v13 : marqueur et manifeste de fichiers ajoutés à l'archive. Le programme sauvegarde les fichiers gérés avant leur remplacement et tente un retour arrière si une copie échoue ; les fichiers non gérés ne sont pas supprimés. Une collision avec un fichier non géré annule la mise à jour.
+- macOS : télécharge le DMG déjà vérifié, le monte en lecture seule, vérifie le bundle (identifiant, version, architecture, signature ad hoc), copie et valide la nouvelle application avant de remplacer l'ancienne. Une erreur de déplacement ou de relance déclenche une tentative de restauration. L'application doit être dans un dossier accessible en écriture au compte courant ; un programme lancé depuis un DMG ou un dossier non modifiable propose un téléchargement manuel. Aucun sudo et aucun contournement de Gatekeeper.
+- Les mises à jour n'envoient jamais la base SQLite à GitHub. L'appel réseau contient le dépôt de releases et l'identité/version de l'application, pas les données de révision. Si une version est refusée, elle est proposée de nouveau au prochain lancement.
+- Les versions sont comparées numériquement et les versions plus anciennes ne sont jamais installées automatiquement. En cas de mise à jour échouée, le dossier temporaire conserve les journaux et éventuellement les sauvegardes. Une relance avec `--skip-update` évite une boucle sur le même lancement.
+- Sécurité : le dépôt public et son compte de publication sont la racine de confiance. La somme SHA-256 vient de la réponse HTTPS de GitHub, pas d'une signature cryptographique indépendante. Protéger ce compte et le secret (2FA, droits minimaux, expiration). Les installateurs restent non signés Authenticode et les bundles macOS signés ad hoc, non notariés. Les systèmes peuvent avertir ou bloquer : ne pas désactiver les protections. Pour une diffusion large ou une chaîne d'approvisionnement plus robuste, prévoir signature et notarisation indépendantes.
+- La compilation de la v13 n'a pas été exécutée dans cet environnement (Qt et plateformes natives indisponibles). Les tests de publication sont simulés localement. Le contrôle `--check-installation` vérifie maintenant aussi qu'un backend TLS Qt est disponible. Ne publier en production qu'après validation complète de la chaîne et essai réel du passage d'une version à une autre.
+
+
 ## v12 — Distribution autonome Windows et macOS
 
 La v12 garde toutes les fonctions de la v11.1. Elle ajoute la **fabrication des versions autonomes** : Qt, les plugins SQLite et images et les bibliothèques nécessaires sont livrés avec l'application. La personne qui reçoit le ZIP, l'installateur ou le DMG n'a plus à installer Qt, CMake, GCC ou un environnement de développement. Une connexion Internet n'est pas nécessaire pour installer ou utiliser les packages déjà construits.

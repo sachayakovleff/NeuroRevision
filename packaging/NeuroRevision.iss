@@ -35,7 +35,10 @@ Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 Name: "desktopicon"; Description: "Creer un raccourci sur le bureau"; Flags: unchecked
 
 [Files]
-Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#StageDir}\*"; DestDir: "{app}"; Excludes: "neurorevision-portable.txt,neurorevision-files.txt"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[INI]
+Filename: "{app}\neurorevision-install.ini"; Section: "Install"; Key: "Mode"; String: "installed"; Flags: uninsdeleteentry
 
 [Icons]
 Name: "{autoprograms}\NeuroRevision"; Filename: "{app}\NeuroRevision.exe"

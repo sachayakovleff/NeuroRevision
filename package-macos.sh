@@ -70,6 +70,7 @@ app="$stage/NeuroRevision.app"
 echo "Building NeuroRevision $version for macOS $arch with $qt_root"
 cmake --fresh -S "$root" -B "$build" \
     "-DCMAKE_PREFIX_PATH=$qt_root" \
+    "-DNEUROREVISION_UPDATE_REPOSITORY=${NEUROREVISION_UPDATE_REPOSITORY:-}" \
     "-DCMAKE_OSX_ARCHITECTURES=$arch" \
     -DCMAKE_BUILD_TYPE=Release
 cmake --build "$build" --config Release --parallel
@@ -121,6 +122,7 @@ for file in \
     Contents/Frameworks/QtGui.framework/Versions/A/QtGui \
     Contents/Frameworks/QtWidgets.framework/Versions/A/QtWidgets \
     Contents/Frameworks/QtSql.framework/Versions/A/QtSql \
+    Contents/Frameworks/QtNetwork.framework/Versions/A/QtNetwork \
     Contents/PlugIns/platforms/libqcocoa.dylib \
     Contents/PlugIns/sqldrivers/libqsqlite.dylib \
     Contents/PlugIns/imageformats/libqjpeg.dylib; do
