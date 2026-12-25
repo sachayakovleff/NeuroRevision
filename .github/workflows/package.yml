@@ -1,18 +1,54 @@
 name: Build NeuroRevision installers
 
-# Manual only: does not publish releases or enable automatic application updates.
+# Production builds: publish only complete sets of verified installers.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: neurorevision-production
+  cancel-in-progress: false
+
+env:
+  NEUROREVISION_UPDATE_REPOSITORY: ${{ vars.UPDATE_REPOSITORY }}
 
 permissions:
   contents: read
 
 jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Validate configuration and assign production version
+        id: version
+        env:
+          SOURCE_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$NEUROREVISION_UPDATE_REPOSITORY" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$ ]] || {
+            echo "::error::Set the UPDATE_REPOSITORY variable to owner/NeuroRevision-Releases"
+            exit 1
+          }
+          if [[ "${NEUROREVISION_UPDATE_REPOSITORY,,}" == "${SOURCE_REPO,,}" ]]; then
+            echo "::error::The public releases repository must be separate from the source repository."
+            exit 1
+          fi
+          version="13.0.$GITHUB_RUN_NUMBER"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
   windows:
+    needs: prepare
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Set production version
+        shell: pwsh
+        run: python scripts/configure_release.py "${{ needs.prepare.outputs.version }}"
       - name: Install Qt 6 and matching MinGW
         uses: jurplel/install-qt-action@v4
         with:
@@ -40,6 +76,7 @@ jobs:
             dist/*.sha256
           if-no-files-found: error
   macos:
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
@@ -52,6 +89,9 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Set production version
+        shell: bash
+        run: python3 scripts/configure_release.py "${{ needs.prepare.outputs.version }}"
       - name: Install official Qt SDK
         uses: jurplel/install-qt-action@v4
         with:
@@ -76,3 +116,43 @@ jobs:
             dist/*.dmg
             dist/*.sha256
           if-no-files-found: error
+
+  publish:
+    needs: [prepare, windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: NeuroRevision-*
+          path: release-assets
+          merge-multiple: true
+      - name: Verify the full release
+        run: python3 scripts/verify_release.py "${{ needs.prepare.outputs.version }}" release-assets
+      - name: Publish installers to separate public repository
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TARGET_REPO: ${{ vars.UPDATE_REPOSITORY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$GH_TOKEN" ]] || { echo "::error::Set secret RELEASE_TOKEN"; exit 1; }
+          [[ "$(gh api "repos/$TARGET_REPO" --jq .private)" == false ]] || {
+            echo "::error::The release repository must be public"
+            exit 1
+          }
+          tag="v$VERSION"
+          if draft="$(gh release view "$tag" --repo "$TARGET_REPO" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [[ "$draft" == false ]]; then
+              echo "Release already published; refusing to overwrite it."
+              exit 0
+            fi
+            [[ "$draft" == true ]]
+          else
+            gh release create "$tag" --repo "$TARGET_REPO" --draft \
+              --title "NeuroRevision $VERSION" --notes "Production build $VERSION. Windows x64, macOS Apple Silicon and Intel."
+          fi
+          gh release upload "$tag" release-assets/* --repo "$TARGET_REPO" --clobber
+          gh release edit "$tag" --repo "$TARGET_REPO" --draft=false --latest
